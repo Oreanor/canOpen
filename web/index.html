@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<!-- Files come from anywhere, so the page may only talk to local virtual hosts. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data: https://*.drive.example https://media.example; script-src 'self' blob: 'unsafe-eval'; style-src 'self' 'unsafe-inline'">
+<title>GLB Viewer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="empty">
+  <main id="stage">
+    <img id="image" alt="" draggable="false" hidden>
+    <div id="audio" hidden><img id="cover" alt="" hidden><canvas id="wave" title="Перемотать"></canvas></div>
+    <video id="video" controls loop controlslist="nofullscreen nodownload noremoteplayback" disablepictureinpicture hidden></video>
+    <div id="model" hidden></div>
+    <div id="doc" tabindex="-1" hidden></div>
+    <div id="message" role="status" hidden></div>
+    <button id="prev" class="side" title="Назад (←)" aria-label="Назад">‹</button>
+    <button id="next" class="side" title="Вперёд (→)" aria-label="Вперёд">›</button>
+    <header id="bar">
+      <span id="name"></span><span id="info"></span>
+      <button id="toGrid" title="Все файлы папки (Enter)">Папка</button>
+      <button id="toFull" title="На весь экран (F)">Во весь экран</button>
+    </header>
+  </main>
+
+  <section id="grid" hidden>
+    <header>
+      <button id="up" title="На уровень выше (Backspace)" aria-label="На уровень выше">↑</button>
+      <span id="path"></span><span id="count"></span>
+      <button id="copy" title="Скопировать, чтобы вставить в проводнике (Ctrl+C)" hidden>Копировать</button>
+      <button id="save" hidden></button>
+      <button id="sort" title="Порядок файлов"></button>
+      <button id="view" title="Превьюшки или список (V)"></button>
+    </header>
+    <div id="columns" hidden><button data-sort="name">Имя</button><button data-sort="size">Размер</button><button data-sort="date">Изменён</button></div>
+    <div id="tiles"></div>
+  </section>
+
+  <section id="welcome">
+    <h1>Кидай сюда файл или папку</h1>
+    <p>3D, видео, звук, картинки, PDF, документы, таблицы, текст и архивы</p>
+    <div><button id="dialog" class="main">Открыть файл</button><button id="register">Привязать к файлам</button></div>
+    <dl>
+      <dt>← →</dt><dd>листать папку</dd>
+      <dt>Enter</dt><dd>показать всю папку превьюшками</dd>
+      <dt>Мышь</dt><dd>крутить модель, двигать картинку; колесо приближает</dd>
+      <dt>R</dt><dd>модель крутится сама</dd>
+      <dt>Ctrl, Shift</dt><dd>в папке и архиве выделить несколько, потом Ctrl+C или тащить наружу</dd>
+      <dt>Пробел</dt><dd>пауза видео, звука или анимации</dd>
+      <dt>V</dt><dd>папка превьюшками или списком</dd>
+      <dt>F</dt><dd>на весь экран</dd>
+      <dt>Esc</dt><dd>закрыть</dd>
+    </dl>
+  </section>
+  <div id="toast" role="alert" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

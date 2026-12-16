@@ -1,0 +1,15 @@
+{
+  "name": "glbviewer-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild web/src/viewer3d.js web/src/docs.js --bundle --splitting=false --format=esm --minify --target=chrome120 --outdir=web"
+  },
+  "devDependencies": {
+    "docx-preview": "^0.4.1",
+    "esbuild": "^0.25.0",
+    "pdfjs-dist": "^6.5.438",
+    "three": "^0.187.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}
