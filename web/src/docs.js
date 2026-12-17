@@ -1,4 +1,5 @@
 import { renderAsync } from 'docx-preview';
+import { t, lang } from './t.js';
 import * as pdfjs from 'pdfjs-dist';
 import * as XLSX from 'xlsx';
 
@@ -50,8 +51,8 @@ async function openText(url, ext, box, info, stale) {
   if (ext === 'json' && !more && !text.trim().includes('\n'))
     try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { }
   box.replaceChildren(el('pre', { textContent: text }));
-  if (more) box.append(el('p', { className: 'note', textContent: 'Файл большой, показано только начало.' }));
-  info(more ? 'начало файла' : `строк: ${text.split('\n').length.toLocaleString('ru')}`);
+  if (more) box.append(el('p', { className: 'note', textContent: t('Файл большой, показано только начало.') }));
+  info(more ? t('начало файла') : t('строк: {0}', text.split('\n').length.toLocaleString(lang())));
 }
 
 // ---- PDF ----
@@ -117,7 +118,7 @@ async function openPdf(url, box, info, stale) {
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (pages[m].box.offsetTop <= middle) lo = m; else hi = m - 1; }
     return lo;
   };
-  const tell = () => info(`стр. ${current() + 1} из ${pages.length}`);
+  const tell = () => info(t('стр. {0} из {1}', current() + 1, pages.length));
   box.addEventListener('scroll', tell);
   tell();
 
@@ -167,7 +168,7 @@ function openSheet(data, ext, box, info) {
 }
 
 function sheetTable(ws, info) {
-  if (!ws['!ref']) { info('пусто'); return [el('p', { className: 'note', textContent: 'Лист пустой.' })]; }
+  if (!ws['!ref']) { info(t('пусто')); return [el('p', { className: 'note', textContent: t('Лист пустой.') })]; }
   const full = XLSX.utils.decode_range(ws['!fullref'] ?? ws['!ref']), { s, e } = XLSX.utils.decode_range(ws['!ref']);
   const lastRow = Math.min(e.r, s.r + ROWS - 1), lastCol = Math.min(e.c, s.c + COLS - 1);
   const spans = new Map(), covered = new Set();
@@ -195,9 +196,9 @@ function sheetTable(ws, info) {
     table.append(tr);
   }
   const rows = full.e.r - full.s.r + 1;
-  info(`строк: ${rows.toLocaleString('ru')}`);
+  info(t('строк: {0}', rows.toLocaleString(lang())));
   const cut = full.e.r > lastRow || e.c > lastCol;
-  return cut ? [table, el('p', { className: 'note', textContent: `Таблица большая, показаны первые ${ROWS} строк и ${COLS} столбцов.` })] : [table];
+  return cut ? [table, el('p', { className: 'note', textContent: t('Таблица большая, показаны первые {0} строк и {1} столбцов.', ROWS, COLS) })] : [table];
 }
 
 // ---- thumbnails ----

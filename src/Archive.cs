@@ -10,7 +10,7 @@ using SharpCompress.Archives;
 using SharpCompress.Common;
 using SharpCompress.Readers;
 
-namespace GlbViewer
+namespace CanOpen
 {
     /// <summary>An archive unpacked to a temporary folder, so that it can be browsed like any other folder.
     /// Only files we can show are unpacked at once; the rest is listed and unpacked when the user takes it out.</summary>
@@ -85,7 +85,7 @@ namespace GlbViewer
             Walk(cancelled, (entry, target, open) =>
             {
                 if (!wanted.Contains(target)) return;
-                if (!Write(entry, target, open, ref left, cancelled)) throw new IOException("не хватает места на диске");
+                if (!Write(entry, target, open, ref left, cancelled)) throw new IOException(L.T("не хватает места на диске"));
                 lock (others) if (Media.Kind(target) != null) others.Remove(target);
             });
         }
@@ -133,7 +133,7 @@ namespace GlbViewer
             {
                 if (cancelled()) throw new OperationCanceledException();
                 if (entry.IsDirectory || !string.IsNullOrEmpty(entry.LinkTarget)) return;
-                if (++files > MaxFiles) throw new InvalidDataException("слишком много файлов");
+                if (++files > MaxFiles) throw new InvalidDataException(L.T("слишком много файлов"));
                 var target = SafePath(string.IsNullOrEmpty(entry.Key) ? Path.GetFileNameWithoutExtension(Source) : entry.Key);
                 if (target != null) visit(entry, target, open);
             }
@@ -156,7 +156,7 @@ namespace GlbViewer
             catch (Exception e)
             {
                 var locked = e is PasswordNeeded || e.GetType().Name.Contains("Crypto");
-                throw new Exception(locked ? "Архив под паролем, такие не открываю" : "Не получилось прочитать архив: " + e.Message, e);
+                throw new Exception(locked ? L.T("Архив под паролем, такие не открываю") : L.T("Не получилось прочитать архив: {0}", e.Message), e);
             }
         }
 

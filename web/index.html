@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <!-- Files come from anywhere, so the page may only talk to local virtual hosts. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data: https://*.drive.example https://media.example; script-src 'self' blob: 'unsafe-eval'; style-src 'self' 'unsafe-inline'">
-<title>GLB Viewer</title>
+<title>canOpen</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body class="empty">
   <main id="stage">
@@ -20,20 +21,26 @@
     <button id="next" class="side" title="Вперёд (→)" aria-label="Вперёд">›</button>
     <header id="bar">
       <span id="name"></span><span id="info"></span>
-      <button id="toGrid" title="Все файлы папки (Enter)">Папка</button>
-      <button id="toFull" title="На весь экран (F)">Во весь экран</button>
+      <label id="texBox" title="Показывать текстуры и материалы модели (T)" hidden><input type="checkbox" id="tex" checked>Текстуры</label>
+      <button id="toEdit" hidden></button>
+      <button id="toGrid" data-icon="folder" title="Все файлы папки (Enter)">Папка</button>
+      <button id="toFull" data-icon="full" title="На весь экран (F)">Во весь экран</button>
     </header>
   </main>
 
   <section id="grid" hidden>
     <header>
-      <button id="up" title="На уровень выше (Backspace)" aria-label="На уровень выше">↑</button>
+      <button id="up" data-icon="up" title="На уровень выше (Backspace)" aria-label="На уровень выше"></button>
       <span id="path"></span><span id="count"></span>
-      <button id="copy" title="Скопировать, чтобы вставить в проводнике (Ctrl+C)" hidden>Копировать</button>
+      <button id="copy" data-icon="copy" title="Скопировать, чтобы вставить в проводнике (Ctrl+C)" hidden>Копировать</button>
       <button id="save" hidden></button>
+      <button id="unpack" data-icon="unpack" title="Распаковать всё в папку рядом с архивом" hidden>Распаковать сюда</button>
+      <button id="files" data-icon="files" title="Переименовать, удалить, упаковать, создать" hidden>Файлы ▾</button>
       <button id="sort" title="Порядок файлов"></button>
       <button id="view" title="Превьюшки или список (V)"></button>
+      <button id="settings" data-icon="settings" title="Язык, тема и какие файлы открывать здесь" aria-label="Настройки"></button>
     </header>
+    <div id="filters"></div>
     <div id="columns" hidden><button data-sort="name">Имя</button><button data-sort="size">Размер</button><button data-sort="date">Изменён</button></div>
     <div id="tiles"></div>
   </section>
@@ -41,19 +48,42 @@
   <section id="welcome">
     <h1>Кидай сюда файл или папку</h1>
     <p>3D, видео, звук, картинки, PDF, документы, таблицы, текст и архивы</p>
-    <div><button id="dialog" class="main">Открыть файл</button><button id="register">Привязать к файлам</button></div>
+    <div><button id="dialog" class="main" data-icon="open" title="Ctrl+O">Открыть файл</button><button id="register" data-icon="link">Какие файлы открывать здесь</button></div>
     <dl>
       <dt>← →</dt><dd>листать папку</dd>
       <dt>Enter</dt><dd>показать всю папку превьюшками</dd>
       <dt>Мышь</dt><dd>крутить модель, двигать картинку; колесо приближает</dd>
       <dt>R</dt><dd>модель крутится сама</dd>
+      <dt>T</dt><dd>модель с текстурами или без</dd>
       <dt>Ctrl, Shift</dt><dd>в папке и архиве выделить несколько, потом Ctrl+C или тащить наружу</dd>
       <dt>Пробел</dt><dd>пауза видео, звука или анимации</dd>
+      <dt>1 … 7</dt><dd>в папке показать только видео, картинки и так далее</dd>
       <dt>V</dt><dd>папка превьюшками или списком</dd>
+      <dt>Ctrl+E</dt><dd>правка: обрезать видео и звук, повернуть и кадрировать картинку, править текст, свет и экспорт 3D</dd>
       <dt>F</dt><dd>на весь экран</dd>
       <dt>Esc</dt><dd>закрыть</dd>
     </dl>
+    <div class="prefs">
+      <label title="Язык" data-icon="globe"><select id="langPick" aria-label="Язык"></select></label>
+      <label title="Тема" data-icon="theme"><select id="themePick" aria-label="Тема"></select></label>
+    </div>
   </section>
+  <section id="assoc" role="dialog" aria-modal="true" aria-labelledby="assocTitle" hidden>
+    <div class="card">
+      <h2 id="assocTitle"></h2>
+      <p id="assocLead"></p>
+      <div id="groups"></div>
+      <p id="assocNote" hidden></p>
+      <div class="actions">
+        <button id="assocOk" class="main"></button>
+        <button id="assocWin" data-icon="windows">Настройки Windows</button>
+        <span class="grow"></span>
+        <button id="assocClose"></button>
+      </div>
+    </div>
+  </section>
+  <div id="filesMenu" class="menu" hidden></div>
+  <div id="prefsMenu" class="menu" hidden></div>
   <div id="toast" role="alert" hidden></div>
   <script type="module" src="app.js"></script>
 </body>

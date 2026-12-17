@@ -5,3 +5,6 @@ node_modules/
 web/viewer3d.js
 web/docs.js
 web/libs/
+web/edit.js
+web/texted.js
+dist.zip

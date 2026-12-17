@@ -9,17 +9,17 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace GlbViewer
+namespace CanOpen
 {
     static class Program
     {
         public static readonly string DataDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "glbviewer");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "canOpen");
 
         /// <summary>Unpacked archives and converted video of this run.</summary>
         public static readonly string TempDir = Path.Combine(DataDir, "temp", Process.GetCurrentProcess().Id.ToString());
 
-        static readonly string Id = "glbviewer-" + Environment.UserName + "-" + Process.GetCurrentProcess().SessionId;
+        static readonly string Id = "canOpen-" + Environment.UserName + "-" + Process.GetCurrentProcess().SessionId;
 
         [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 
@@ -32,8 +32,24 @@ namespace GlbViewer
                 var dll = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, new AssemblyName(e.Name).Name + ".dll");
                 return File.Exists(dll) ? Assembly.LoadFrom(dll) : null;
             };
-            if (args.Length > 0 && args[0] == "--register") { Associations.Register(); return; }
-            if (args.Length > 0 && args[0] == "--unregister") { Associations.Unregister(); return; }
+            // Up to 1.0 the app was "GLB Viewer": its settings and cache move over once.
+            var oldData = Path.Combine(Path.GetDirectoryName(DataDir), "glbviewer");
+            if (Directory.Exists(oldData) && !Directory.Exists(DataDir)) try { Directory.Move(oldData, DataDir); } catch { }
+            // --register [ext ...]: those types, or all of them; --unregister: none
+            if (args.Length > 0 && args[0] == "--register")
+            {
+                Associations.Apply(args.Length > 1 ? args.Skip(1).Select(a => a.StartsWith(".") ? a : "." + a) : Associations.All);
+                Associations.MarkAsked();
+                return;
+            }
+            // --policy <list file>: started elevated by the "which files" window
+            if (args.Length == 2 && args[0] == "--policy")
+            {
+                try { Environment.ExitCode = Associations.WritePolicy(File.ReadAllLines(args[1])); }
+                catch { Environment.ExitCode = 1; }
+                return;
+            }
+            if (args.Length > 0 && args[0] == "--unregister") { Associations.Apply(new string[0]); Associations.MarkAsked(); return; }
 
             var path = args.Length > 0 ? FullPath(args[0]) : "";
 
@@ -43,7 +59,17 @@ namespace GlbViewer
                 if (!first && SendToRunning(path)) return;
                 Application.EnableVisualStyles();
                 var form = new MainForm(path);
-                if (first) { Listen(form); var keep = TakeOut.OnClipboard(); ThreadPool.QueueUserWorkItem(_ => CleanTemp(keep)); }
+                if (first)
+                {
+                    Listen(form);
+                    var keep = TakeOut.OnClipboard();
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        CleanTemp(keep);
+                        try { Associations.MigrateLegacy(); } catch { }
+                        try { Associations.Repair(); } catch { } // a moved folder fixes its registration
+                    });
+                }
                 Application.Run(form);
             }
         }

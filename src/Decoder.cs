@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using ImageMagick;
 using Wpf = System.Windows.Media.Imaging;
 
-namespace GlbViewer
+namespace CanOpen
 {
     /// <summary>Decodes exotic rasters and makes thumbnails on a few STA threads (shell handlers want STA).</summary>
     static class Decoder

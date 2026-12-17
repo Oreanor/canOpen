@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace GlbViewer
+namespace CanOpen
 {
     /// <summary>Which files we show, and folder listings.</summary>
     static class Media
@@ -39,6 +39,21 @@ namespace GlbViewer
         public static readonly HashSet<string> Packed = Set("gz tgz bz2 tbz2 xz txz");
         public static readonly HashSet<string> Archives = new HashSet<string>(
             Set("zip rar 7z tar cbz cbr cb7").Concat(Packed), StringComparer.OrdinalIgnoreCase);
+
+        // Text types one may want to open here on double click. Code and scripts never: they belong to the editor or must run.
+        public static readonly HashSet<string> PlainText = Set("txt md markdown log json jsonl json5 xml yml yaml toml ini cfg conf srt vtt ass lrc nfo rst tex");
+
+        /// <summary>What the "which files to open here" window offers, group by group.</summary>
+        public static readonly (string Name, string[] Exts)[] Groups =
+        {
+            ("Видео", Video.ToArray()),
+            ("Аудио", Audio.ToArray()),
+            ("Картинки", Image.Concat(Decoded).ToArray()),
+            ("3D", Model.ToArray()),
+            ("Документы", new[] { ".pdf" }.Concat(Doc).Concat(Sheet).ToArray()),
+            ("Текст", PlainText.ToArray()),
+            ("Архивы", Archives.ToArray()),
+        };
 
         public static IEnumerable<string> AllExtensions => new[] { Model, Video, Audio, Image, Decoded, Doc, Sheet, Text, Archives }
             .SelectMany(x => x).Concat(new[] { ".pdf" });

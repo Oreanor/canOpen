@@ -11,11 +11,22 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-namespace GlbViewer
+namespace CanOpen
 {
-    class MainForm : Form
+    partial class MainForm : Form
     {
-        static readonly Color Back = Color.FromArgb(0x16, 0x17, 0x1a);
+        static readonly string ThemeFile = Path.Combine(Program.DataDir, "theme.txt");
+        static readonly bool StartsDark = SavedDark();
+        static readonly Color Back = BackOf(StartsDark);
+        static Color BackOf(bool dark) => dark ? Color.FromArgb(0x16, 0x17, 0x1a) : Color.FromArgb(0xf2, 0xf3, 0xf5);
+
+        /// <summary>The theme of the last run, so the first frame is not a flash of the other one; else what Windows apps use.</summary>
+        static bool SavedDark()
+        {
+            try { if (File.Exists(ThemeFile)) return File.ReadAllText(ThemeFile).Trim() != "light"; } catch { }
+            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                return !(k?.GetValue("AppsUseLightTheme") is int v && v == 1);
+        }
         static readonly string AppDir = Path.GetDirectoryName(Application.ExecutablePath);
 
         readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
@@ -36,7 +47,7 @@ namespace GlbViewer
         public MainForm(string path)
         {
             pending = path;
-            Text = path == "" ? "GLB Viewer" : Path.GetFileName(path);
+            Text = path == "" ? "canOpen" : Path.GetFileName(path);
             BackColor = Back;
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             MinimumSize = new Size(420, 320);
@@ -49,8 +60,21 @@ namespace GlbViewer
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            int on = 1;
-            DwmSetWindowAttribute(Handle, 20, ref on, 4); // dark title bar
+            SetTitleBar(StartsDark);
+        }
+
+        void SetTitleBar(bool dark)
+        {
+            int on = dark ? 1 : 0;
+            DwmSetWindowAttribute(Handle, 20, ref on, 4); // dark or light title bar
+        }
+
+        /// <summary>The page picked a theme: the frame and the background under the page follow it.</summary>
+        void SetTheme(bool dark)
+        {
+            BackColor = web.DefaultBackgroundColor = BackOf(dark);
+            if (IsHandleCreated) SetTitleBar(dark);
+            try { File.WriteAllText(ThemeFile, dark ? "dark" : "light"); } catch { }
         }
 
         protected override async void OnLoad(EventArgs e)
@@ -59,7 +83,7 @@ namespace GlbViewer
             try { await InitWeb(); }
             catch (Exception ex) when (!IsDisposed)
             {
-                MessageBox.Show(this, "Не удалось запустить WebView2:\n" + ex.Message, "GLB Viewer");
+                MessageBox.Show(this, L.T("Не удалось запустить WebView2:\n{0}", ex.Message), "canOpen");
                 Close();
             }
             catch { } // closed while starting
@@ -101,9 +125,11 @@ namespace GlbViewer
                 switch (S("t"))
                 {
                     case "ready":
+                        L.Set(S("lang"));
                         ready = true;
                         web.Focus();
                         if (pending != "") Open(pending); else Post(new { t = "empty" });
+                        if (Associations.ShouldAsk()) await SendAssoc(new { first = true });
                         break;
                     case "open": Open(S("p")); break;
                     case "drop":
@@ -111,31 +137,51 @@ namespace GlbViewer
                         if (file != null) Open(file.Path);
                         break;
                     case "title": Text = S("v"); break;
+                    case "theme": SetTheme(m.TryGetValue("dark", out var dk) && dk is bool isDark && isDark); break;
+                    case "reload": // another language: the page starts again on the same place
+                        ready = false;
+                        pending = S("p") ?? "";
+                        web.CoreWebView2.Reload();
+                        break;
                     case "fullscreen": SetFullscreen(!fullscreen); break;
                     case "escape": if (fullscreen) SetFullscreen(false); else Close(); break;
                     case "dialog":
                         using (var d = new OpenFileDialog())
                         {
-                            d.Filter = "Всё, что открывается|" + string.Join(";", Media.AllExtensions.Select(x => "*" + x)) + "|Все файлы|*.*";
+                            d.Filter = L.T("Всё, что открывается") + "|" + string.Join(";", Media.AllExtensions.Select(x => "*" + x)) + "|" + L.T("Все файлы") + "|*.*";
                             if (d.ShowDialog(this) == DialogResult.OK) Open(d.FileName);
                         }
                         break;
                     case "reveal": Process.Start("explorer.exe", "/select,\"" + S("p") + "\""); break;
                     case "external": Process.Start("rundll32.exe", "shell32.dll,OpenAs_RunDLL " + S("p")); break;
-                    case "register":
-                        Associations.Register();
-                        Process.Start("ms-settings:defaultapps?registeredAppUser=GLB%20Viewer");
+                    case "assoc": await SendAssoc(new { }); break;
+                    case "assocSet":
+                        var wanted = ((System.Collections.IEnumerable)m["on"]).Cast<string>().ToArray();
+                        await Task.Run(() => { Associations.Apply(wanted); Associations.MarkAsked(); });
+                        await SendAssoc(new { applied = true });
                         break;
+                    case "assocForce":
+                        var all = ((System.Collections.IEnumerable)m["on"]).Cast<string>().ToArray();
+                        await Task.Run(() => { Associations.Apply(all); Associations.MarkAsked(); });
+                        var code = await Task.Run(() => Associations.Force(all));
+                        await SendAssoc(new { applied = true, forced = code });
+                        break;
+                    case "assocLater": Associations.MarkAsked(); break;
+                    case "defaults": Process.Start("ms-settings:defaultapps?registeredAppUser=GLB%20Viewer"); break;
                     case "thumb":
                         var data = Convert.FromBase64String(S("d").Substring(S("d").IndexOf(',') + 1));
                         await Task.Run(() => Decoder.SaveThumb(S("p"), S("v"), data));
                         break;
                     case "convert": await ConvertVideo(S("p")); break;
+                    case "call": Call(m); break;
+                    case "cancel": Cancel(S("id")); break;
+                    case "dirty": dirty = m.TryGetValue("v", out var dv) && dv is bool db && db; break;
+                    case "closeNow": closeAllowed = true; Close(); break;
                     case "stopConvert": StopConvert(); break;
                     case "copy":
                         var copied = await Prepare(m);
                         Clipboard.SetDataObject(TakeOut.Data(copied), true);
-                        Post(new { t = "info", v = copied.Length == 1 ? "Скопировано: " + Path.GetFileName(copied[0]) : "Скопировано: " + copied.Length });
+                        Post(new { t = "info", v = L.T("Скопировано: {0}", copied.Length == 1 ? Path.GetFileName(copied[0]) : copied.Length.ToString()) });
                         break;
                     case "drag":
                         var dragged = await Prepare(m);
@@ -150,7 +196,7 @@ namespace GlbViewer
                         var saved = await Prepare(m);
                         if (S("into") != null) Directory.CreateDirectory(to = Path.Combine(to, S("into")));
                         TakeOut.Copy(Handle, saved, to);
-                        Post(new { t = "info", v = "Сохранено в " + to });
+                        Post(new { t = "info", v = L.T("Сохранено в {0}", to) });
                         break;
                 }
             }
@@ -165,11 +211,20 @@ namespace GlbViewer
             if (archive != null)
             {
                 var busy = Task.Run(() => archive.Materialize(paths, () => IsDisposed));
-                if (await Task.WhenAny(busy, Task.Delay(300)) != busy) Post(new { t = "busy", v = "Достаю из архива…" });
+                if (await Task.WhenAny(busy, Task.Delay(300)) != busy) Post(new { t = "busy", v = L.T("Достаю из архива…") });
                 await busy;
                 Post(new { t = "idle" });
             }
             return paths;
+        }
+
+        async Task SendAssoc(object how)
+        {
+            var groups = await Task.Run(() => Associations.Status());
+            var policy = await Task.Run(() => Associations.Forced());
+            var m = new Dictionary<string, object> { ["t"] = "assoc", ["groups"] = groups, ["policy"] = policy };
+            foreach (var p in how.GetType().GetProperties()) m[p.Name] = p.GetValue(how);
+            Post(m);
         }
 
         // ---- host -> page ----
@@ -191,8 +246,8 @@ namespace GlbViewer
         void Open(string path)
         {
             if (path == "" || Directory.Exists(path)) ShowDir(path, null, false);
-            else if (!File.Exists(path)) Post(new { t = "error", v = "Файл не найден: " + path });
-            else if (Media.Kind(path) == null) Post(new { t = "error", v = "Не умею открывать " + Path.GetFileName(path) });
+            else if (!File.Exists(path)) Post(new { t = "error", v = L.T("Файл не найден: {0}", path) });
+            else if (Media.Kind(path) == null) Post(new { t = "error", v = L.T("Не умею открывать {0}", Path.GetFileName(path)) });
             else if (Media.Kind(path) == "archive") OpenArchive(path);
             else ShowDir(Path.GetDirectoryName(path), Path.GetFileName(path), false);
         }
@@ -200,13 +255,13 @@ namespace GlbViewer
         async void OpenArchive(string path)
         {
             var token = ++listToken;
-            Post(new { t = "busy", v = "Распаковываю " + Path.GetFileName(path) + "…" });
+            Post(new { t = "busy", v = L.T("Распаковываю {0}…", Path.GetFileName(path)) });
             try
             {
                 var a = await Task.Run(() => Archive.Open(path, () => token != listToken));
                 if (token != listToken || IsDisposed) return;
                 ShowDir(a.Root, null, false);
-                if (a.Truncated) Post(new { t = "error", v = "Архив очень большой, показываю только часть" });
+                if (a.Truncated) Post(new { t = "error", v = L.T("Архив очень большой, показываю только часть") });
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { if (token == listToken) Post(new { t = "error", v = ex.Message }); }
@@ -278,6 +333,22 @@ namespace GlbViewer
             using (e.GetDeferral())
             {
                 var uri = new Uri(e.Request.Uri);
+                // The page lives on app.example: a POST from it is cross-origin and needs these headers
+                const string cors = "Access-Control-Allow-Origin: https://app.example\nAccess-Control-Allow-Methods: POST\nAccess-Control-Allow-Headers: Content-Type\nCache-Control: no-store";
+                if (e.Request.Method == "OPTIONS" && uri.AbsolutePath == "/put")
+                {
+                    e.Response = web.CoreWebView2.Environment.CreateWebResourceResponse(null, 204, "No Content", cors);
+                    return;
+                }
+                if (e.Request.Method == "POST" && uri.AbsolutePath == "/put")
+                {
+                    var id = uri.Query.TrimStart('?').Split('&').Select(x => x.Split('=')).FirstOrDefault(x => x[0] == "id")?.ElementAtOrDefault(1);
+                    var content = e.Request.Content;
+                    var ok = await Task.Run(() => { try { SavePut(id, content); return true; } catch { return false; } });
+                    if (IsDisposed) return;
+                    e.Response = web.CoreWebView2.Environment.CreateWebResourceResponse(null, ok ? 200 : 500, ok ? "OK" : "Error", cors);
+                    return;
+                }
                 var q = uri.Query.TrimStart('?').Split('&').Select(x => x.Split(new[] { '=' }, 2))
                     .Where(x => x.Length == 2).ToDictionary(x => x[0], x => Uri.UnescapeDataString(x[1]));
                 byte[] data = null;
@@ -297,10 +368,8 @@ namespace GlbViewer
         async Task ConvertVideo(string path)
         {
             StopConvert();
-            var exe = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Concat(new[] { AppDir })
-                .Select(d => { try { return Path.Combine(d.Trim('"', ' '), "ffmpeg.exe"); } catch { return ""; } })
-                .FirstOrDefault(File.Exists);
-            if (exe == null) { Post(new { t = "converted", p = path, why = "ffmpeg не найден" }); return; }
+            var exe = Ffmpeg.Exe;
+            if (exe == null) { Post(new { t = "converted", p = path, why = L.T("ffmpeg не найден") }); return; }
 
             Directory.CreateDirectory(Program.TempDir);
             var output = Path.Combine(Program.TempDir, Guid.NewGuid().ToString("N") + ".mp4");
@@ -312,7 +381,7 @@ namespace GlbViewer
             await Task.Run(() => p.WaitForExit());
             if (ffmpeg != p) return; // cancelled or superseded
             ffmpeg = null;
-            Post(new { t = "converted", p = path, url = p.ExitCode == 0 ? UrlFor(output) : null, why = "ffmpeg не справился" });
+            Post(new { t = "converted", p = path, url = p.ExitCode == 0 ? UrlFor(output) : null, why = L.T("ffmpeg не справился") });
         }
 
         void StopConvert()
@@ -378,6 +447,13 @@ namespace GlbViewer
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            if (dirty && !closeAllowed && ready && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true; // the page asks whether to save first
+                Post(new { t = "closeAsk" });
+                return;
+            }
+            lock (jobs) foreach (var j in jobs.Values) j.Cancel();
             if (!fullscreen) SavePlacement();
             StopConvert();
             watcher?.Dispose();

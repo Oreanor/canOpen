@@ -1,11 +1,14 @@
 {
-  "name": "glbviewer-web",
+  "name": "canopen-web",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild web/src/viewer3d.js web/src/docs.js --bundle --splitting=false --format=esm --minify --target=chrome120 --outdir=web"
+    "build": "esbuild web/src/viewer3d.js web/src/docs.js web/src/edit.js web/src/texted.js --bundle --splitting=false --format=esm --minify --target=chrome120 --outdir=web"
   },
   "devDependencies": {
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/theme-one-dark": "^6.1.3",
+    "codemirror": "^6.0.2",
     "docx-preview": "^0.4.1",
     "esbuild": "^0.25.0",
     "pdfjs-dist": "^6.5.438",
