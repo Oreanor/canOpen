@@ -1,6 +1,6 @@
 // Picture editor: turn, flip, crop with a frame, change size; ImageMagick on the host does the real work.
 import { t } from '../t.js';
-import { call, el, History, saveDialog, job, showError, toast, dialog, field, select } from './common.js';
+import { call, el, button, History, saveDialog, job, showError, toast, dialog, field, select } from './common.js';
 
 const PREVIEW = 4096;
 const RATIOS = [['free', t('Свободно')], ['orig', t('Исходные')], ['1', '1:1'], ['1.3333', '4:3'], ['1.5', '3:2'], ['1.7778', '16:9'], ['0.5625', '9:16'], ['0.75', '3:4']];
@@ -25,24 +25,23 @@ export async function imageEditor(ctx) {
   const view = el('canvas', { className: 'edcanvas' + (img.classList.contains('opaque') ? '' : ' checker') });
   const box = el('div', { className: 'edimage' }, view);
   const sizeText = el('span', { className: 'dim' });
-  const btn = (label, title, f, cls = '') => el('button', { textContent: label, title, className: cls, onclick: e => { e.currentTarget.blur(); f(); } });
-  const undoBtn = btn('↶', t('Отменить (Ctrl+Z)'), () => history.undo()), redoBtn = btn('↷', t('Вернуть (Ctrl+Y)'), () => history.redo());
+  const undoBtn = button('↶', t('Отменить (Ctrl+Z)'), () => history.undo()), redoBtn = button('↷', t('Вернуть (Ctrl+Y)'), () => history.redo());
   const main = el('div', { className: 'tools' },
-    btn('⟲', t('Повернуть влево ( [ )'), () => op({ t: 'rot', v: -90 })), btn('⟳', t('Повернуть вправо ( ] )'), () => op({ t: 'rot', v: 90 })),
-    btn('⇋', t('Отразить слева направо'), () => op({ t: 'flip', v: 'h' })), btn('⇵', t('Отразить сверху вниз'), () => op({ t: 'flip', v: 'v' })),
+    button('⟲', t('Повернуть влево ( [ )'), () => op({ t: 'rot', v: -90 })), button('⟳', t('Повернуть вправо ( ] )'), () => op({ t: 'rot', v: 90 })),
+    button('⇋', t('Отразить слева направо'), () => op({ t: 'flip', v: 'h' })), button('⇵', t('Отразить сверху вниз'), () => op({ t: 'flip', v: 'v' })),
     el('span', { className: 'sep' }),
-    btn(t('Кадрировать'), t('Рамка: тянуть углы и стороны, Enter применить (C)'), () => startCrop()),
-    btn(t('Размер…'), t('Изменить размер в пикселях или процентах'), () => resizeDialog()),
+    button(t('Кадрировать'), t('Рамка: тянуть углы и стороны, Enter применить (C)'), () => startCrop()),
+    button(t('Размер…'), t('Изменить размер в пикселях или процентах'), () => resizeDialog()),
     undoBtn, redoBtn, sizeText,
     el('span', { className: 'grow' }),
-    btn(t('Копировать'), t('Картинку с правками в буфер обмена (Ctrl+C)'), () => copy()),
-    btn(t('Сохранить…'), 'Ctrl+S', () => save(), 'main'));
+    button(t('Копировать'), t('Картинку с правками в буфер обмена (Ctrl+C)'), () => copy()),
+    button(t('Сохранить…'), 'Ctrl+S', () => save(), 'main'));
   const ratio = select(RATIOS, localStorage.cropRatio ?? 'free', v => { localStorage.cropRatio = v; fitRatio(); });
   const cw = el('input', { type: 'number', min: 1, className: 'px' }), ch = el('input', { type: 'number', min: 1, className: 'px' });
   const cropBar = el('div', { className: 'tools', hidden: true },
     el('span', { className: 'dim', textContent: t('Рамка') }), ratio, cw, el('span', { textContent: '×' }), ch,
     el('span', { className: 'grow' }),
-    btn(t('Применить'), 'Enter', () => applyCrop(), 'main'), btn(t('Отмена'), 'Esc', () => endCrop()));
+    button(t('Применить'), 'Enter', () => applyCrop(), 'main'), button(t('Отмена'), 'Esc', () => endCrop()));
   const panel = el('div', { className: 'edpanel image' }, main, cropBar);
   img.hidden = true;
   ctx.stage.append(box, panel);

@@ -1,6 +1,6 @@
 // 3D panel: light, surroundings, background, floor, camera, how surfaces are drawn, numbers, a picture and export.
 import { t, lang } from '../t.js';
-import { call, el, upload, saveDialog, job, showError, toast, field, select } from './common.js';
+import { call, el, button, upload, saveDialog, job, showError, toast, field, select } from './common.js';
 
 const BACKGROUNDS = [
   ['default', t('Как обычно'), 'var(--model-bg)', '#26282e'],
@@ -27,7 +27,6 @@ export async function modelEditor(ctx) {
     const c = el('input', { type: 'checkbox', checked: on, onchange: () => { f(c.checked); remember(); } });
     return el('label', { className: 'check', title }, c, label);
   };
-  const btn = (label, title, f, cls = '') => el('button', { textContent: label, title, className: cls, onclick: e => { e.currentTarget.blur(); f(); } });
   const look = v.look;
   const az = slider(-180, 180, 1, look.az, x => v.setLook({ az: x }));
   const elv = slider(-85, 85, 1, look.el, x => v.setLook({ el: x }));
@@ -59,7 +58,7 @@ export async function modelEditor(ctx) {
     bgRow,
     el('div', { className: 'row' }, check(t('Сетка'), look.grid, x => v.setLook({ grid: x })), check(t('Тень'), look.shadow, x => v.setLook({ shadow: x }))),
     el('h3', { textContent: t('Камера') }),
-    el('div', { className: 'row' }, btn(t('Спереди'), 'Numpad 1', () => v.view('front')), btn(t('Сбоку'), 'Numpad 3', () => v.view('side')), btn(t('Сверху'), 'Numpad 7', () => v.view('top'))),
+    el('div', { className: 'row' }, button(t('Спереди'), 'Numpad 1', () => v.view('front')), button(t('Сбоку'), 'Numpad 3', () => v.view('side')), button(t('Сверху'), 'Numpad 7', () => v.view('top'))),
     el('label', { className: 'check', title: t('Без перспективы (Numpad 5)') }, flat, t('Ортографическая')),
     field(t('Угол обзора'), slider(10, 90, 1, look.fov, x => v.setLook({ fov: x }))),
     el('h3', { textContent: t('Вид') }),
@@ -68,7 +67,7 @@ export async function modelEditor(ctx) {
     infoBox,
     el('h3', { textContent: t('Снимок и экспорт') }),
     el('div', { className: 'row' }, scale, el('label', { className: 'check' }, clear, t('Без фона'))),
-    el('div', { className: 'row' }, btn(t('Снимок PNG'), t('Сохранить картинку текущего вида (P)'), () => snapshot()), btn(t('Экспорт…'), t('Сохранить модель в GLB, OBJ или STL'), () => exportModel(), 'main')),
+    el('div', { className: 'row' }, button(t('Снимок PNG'), t('Сохранить картинку текущего вида (P)'), () => snapshot()), button(t('Экспорт…'), t('Сохранить модель в GLB, OBJ или STL'), () => exportModel(), 'main')),
   );
   ctx.stage.append(panel);
   ctx.model.classList.add('withPanel');
@@ -110,7 +109,7 @@ export async function modelEditor(ctx) {
         stl: t('Только форма для печати: без цвета, текстур и анимаций.'),
       })[s.format],
     });
-    if (!s) return;
+    if (!s) return false;
     try {
       const out = await job(t('Экспортирую…'), () => (async () => {
         const blob = await v.exportAs(s.format);
@@ -118,7 +117,8 @@ export async function modelEditor(ctx) {
         return call('upload', { id, dir: s.dir, name: s.name, overwrite: s.overwrite });
       })());
       if (out) toast(t('Сохранено: {0}', out.split('\\').pop()));
-    } catch (e) { showError(e, t('Не получилось экспортировать')); }
+      return !!out;
+    } catch (e) { showError(e, t('Не получилось экспортировать')); return false; }
   }
 
   function keydown(e) {
@@ -142,7 +142,7 @@ export async function modelEditor(ctx) {
   return {
     keydown,
     dirty: () => false,
-    save: async () => { await exportModel(); return true; },
+    save: exportModel,
     close() {
       v.lightByMouse(false, null);
       v.resetLook();

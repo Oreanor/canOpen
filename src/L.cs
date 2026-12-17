@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Web.Script.Serialization;
-using System.Windows.Forms;
 
 namespace CanOpen
 {
@@ -13,7 +12,7 @@ namespace CanOpen
     /// </summary>
     static class L
     {
-        static readonly string Dir = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "web", "locales");
+        static readonly string Dir = Path.Combine(Program.AppDir, "web", "locales");
         static readonly string Saved = Path.Combine(Program.DataDir, "lang.txt");
         static Dictionary<string, object> dict = new Dictionary<string, object>();
 

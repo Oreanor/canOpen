@@ -74,7 +74,7 @@ namespace CanOpen
             throw new ArgumentException(L.T("кодек {0}", v));
         }
 
-        static string AudioCodec(string a, int q, string container)
+        static string AudioCodec(string a, int q)
         {
             switch (a)
             {
@@ -102,7 +102,7 @@ namespace CanOpen
             if (v == "copy")
             {
                 if (clips.Select(c => c.Src).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1) throw new ArgumentException(L.T("без перекодирования можно только куски одного файла"));
-                var acodec = au == "none" ? "-an" : au == "copy" ? "-c:a copy" : AudioCodec(au, q, container);
+                var acodec = au == "none" ? "-an" : au == "copy" ? "-c:a copy" : AudioCodec(au, q);
                 await Copy(clips, "-map 0:v:0 " + (au == "none" ? "" : "-map 0:a? ") + "-c:v copy " + acodec + " -sn", container, output, total, progress, stop);
                 return;
             }
@@ -141,7 +141,7 @@ namespace CanOpen
                 if (fo > 0) f.Append($",afade=t=out:st={N(total - fo)}:d={N(fo)}");
                 f.Append("[ao]");
             }
-            var args = inputs + "-filter_complex " + Q(f.ToString()) + " -map [vo] " + (sound ? "-map [ao] " + AudioCodec(au, q, container) + " " : "-an ")
+            var args = inputs + "-filter_complex " + Q(f.ToString()) + " -map [vo] " + (sound ? "-map [ao] " + AudioCodec(au, q) + " " : "-an ")
                 + VideoCodec(v, q) + Tail(container) + Q(output);
             await Run(args, total, progress, stop);
         }
@@ -173,15 +173,6 @@ namespace CanOpen
         }
 
         // ---- sound ----
-
-        static readonly Dictionary<string, string> CopyExt = new Dictionary<string, string>
-        {
-            ["aac"] = "m4a", ["mp3"] = "mp3", ["opus"] = "opus", ["vorbis"] = "ogg", ["flac"] = "flac", ["alac"] = "m4a",
-            ["ac3"] = "ac3", ["eac3"] = "eac3", ["mp2"] = "mp2", ["pcm_s16le"] = "wav", ["pcm_s24le"] = "wav", ["pcm_f32le"] = "wav",
-        };
-
-        /// <summary>Extension that a copied sound track of this codec goes into.</summary>
-        public static string CopyExtension(string codec) => codec != null && CopyExt.TryGetValue(codec, out var e) ? e : "mka";
 
         static readonly Dictionary<string, string> FormatCodec = new Dictionary<string, string>
         { ["mp3"] = "mp3", ["m4a"] = "aac", ["opus"] = "opus", ["ogg"] = "vorbis", ["flac"] = "flac", ["wav"] = "wav" };
@@ -235,7 +226,7 @@ namespace CanOpen
                 // Cover art goes along where the format can carry it
                 if (format == "mp3" || format == "m4a" || format == "flac") args.Append($"-map {metaIndex}:v:0? -c:v copy -disposition:v:0 attached_pic ");
             }
-            args.Append(AudioCodec(FormatCodec[format], q, format) + (format == "mp3" ? " -id3v2_version 3" : "") + Tail(format) + Q(output));
+            args.Append(AudioCodec(FormatCodec[format], q) + (format == "mp3" ? " -id3v2_version 3" : "") + Tail(format) + Q(output));
             await Run(args.ToString(), total, progress, stop);
         }
 

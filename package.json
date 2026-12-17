@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild web/src/viewer3d.js web/src/docs.js web/src/edit.js web/src/texted.js --bundle --splitting=false --format=esm --minify --target=chrome120 --outdir=web"
+    "build": "esbuild web/src/viewer3d.js web/src/docs.js web/src/edit.js web/src/texted.js --bundle --splitting --chunk-names=chunks/[name]-[hash] --format=esm --minify --target=chrome120 --outdir=web/build"
   },
   "devDependencies": {
     "@codemirror/language-data": "^6.5.2",

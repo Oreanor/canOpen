@@ -1,7 +1,5 @@
-import { renderAsync } from 'docx-preview';
+// Documents: PDF, docx, tables and text. Each library is a chunk of its own, so a text file does not wait for pdf.js.
 import { t, lang } from './t.js';
-import * as pdfjs from 'pdfjs-dist';
-import * as XLSX from 'xlsx';
 
 const TEXT_LIMIT = 2 << 20, ROWS = 3000, COLS = 200;
 
@@ -9,9 +7,9 @@ const TEXT_LIMIT = 2 << 20, ROWS = 3000, COLS = 200;
 export async function open(kind, url, ext, box, info, stale) {
   if (kind === 'pdf') return openPdf(url, box, info, stale);
   if (kind === 'text') return openText(url, ext, box, info, stale);
-  const data = await (await fetch(url)).arrayBuffer();
+  const [data, lib] = await Promise.all([(await fetch(url)).arrayBuffer(), kind === 'doc' ? import('docx-preview') : import('./xlsx.js')]);
   if (stale()) return;
-  return kind === 'doc' ? openDocx(data, box) : openSheet(data, ext, box, info);
+  return kind === 'doc' ? openDocx(lib, data, box) : openSheet(lib, data, ext, box, info);
 }
 
 const el = (tag, props = {}, ...kids) => {
@@ -57,15 +55,19 @@ async function openText(url, ext, box, info, stale) {
 
 // ---- PDF ----
 
-pdfjs.GlobalWorkerOptions.workerSrc = 'libs/pdf/pdf.worker.js';
 const base = new URL('libs/pdf/', location.href).href;
-const loadPdf = url => pdfjs.getDocument({
-  url, cMapUrl: base + 'cmaps/', standardFontDataUrl: base + 'standard_fonts/', wasmUrl: base + 'wasm/', iccUrl: base + 'iccs/',
-  isEvalSupported: false,
-});
+let pdfjs;
+const loadPdf = async url => {
+  pdfjs ??= await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.js';
+  return pdfjs.getDocument({
+    url, cMapUrl: base + 'cmaps/', standardFontDataUrl: base + 'standard_fonts/', wasmUrl: base + 'wasm/', iccUrl: base + 'iccs/',
+    isEvalSupported: false,
+  });
+};
 
 async function openPdf(url, box, info, stale) {
-  const task = loadPdf(url);
+  const task = await loadPdf(url);
   const pdf = await task.promise;
   const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
   if (stale()) { task.destroy(); return; }
@@ -145,13 +147,13 @@ async function openPdf(url, box, info, stale) {
 
 // ---- office ----
 
-async function openDocx(data, box) {
+async function openDocx({ renderAsync }, data, box) {
   const inner = el('div');
   await renderAsync(data, inner, null, { ignoreLastRenderedPageBreak: false, useBase64URL: true, renderAltChunks: false });
   box.replaceChildren(inner);
 }
 
-function openSheet(data, ext, box, info) {
+function openSheet(XLSX, data, ext, box, info) {
   const text = ext === 'csv' || ext === 'tsv';
   const book = text
     ? XLSX.read(decode(new Uint8Array(data)).replace(/^﻿/, ''), { type: 'string', raw: true, sheetRows: ROWS + 1 })
@@ -160,14 +162,14 @@ function openSheet(data, ext, box, info) {
   const view = el('div'), tabs = el('nav');
   const pick = name => {
     for (const b of tabs.children) b.classList.toggle('on', b.textContent === name);
-    view.replaceChildren(...sheetTable(book.Sheets[name], info));
+    view.replaceChildren(...sheetTable(XLSX, book.Sheets[name], info));
   };
   for (const n of names) tabs.append(el('button', { textContent: n, tabIndex: -1, onclick: e => { pick(n); e.target.blur(); } }));
   box.replaceChildren(...(names.length > 1 ? [tabs] : []), view);
   if (names.length) pick(names[0]);
 }
 
-function sheetTable(ws, info) {
+function sheetTable(XLSX, ws, info) {
   if (!ws['!ref']) { info(t('пусто')); return [el('p', { className: 'note', textContent: t('Лист пустой.') })]; }
   const full = XLSX.utils.decode_range(ws['!fullref'] ?? ws['!ref']), { s, e } = XLSX.utils.decode_range(ws['!ref']);
   const lastRow = Math.min(e.r, s.r + ROWS - 1), lastCol = Math.min(e.c, s.c + COLS - 1);
@@ -205,7 +207,7 @@ function sheetTable(ws, info) {
 
 export async function thumb(kind, url) {
   if (kind === 'pdf') {
-    const task = loadPdf(url);
+    const task = await loadPdf(url);
     try {
       const page = await (await task.promise).getPage(1);
       const one = page.getViewport({ scale: 1 });

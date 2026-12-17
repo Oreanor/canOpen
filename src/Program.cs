@@ -13,6 +13,9 @@ namespace CanOpen
 {
     static class Program
     {
+        /// <summary>The folder of canOpen.exe, with web\ and maybe ffmpeg.exe in it.</summary>
+        public static readonly string AppDir = Path.GetDirectoryName(Application.ExecutablePath);
+
         public static readonly string DataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "canOpen");
 

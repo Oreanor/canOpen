@@ -6,18 +6,11 @@ import {
 import { t, lang } from './t.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
-import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
-import { USDLoader } from 'three/addons/loaders/USDLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+// The other formats are rarer: their loaders are chunks fetched on first use.
 
 let draco;
 
@@ -59,7 +52,7 @@ async function loadModel(gltfLoader, url) {
   manager.setURLModifier(u => u.startsWith('blob:') || u.startsWith('data:') ? u
     : u.replaceAll('\\', '/').replace(/\/[a-z]:\/(.*\/)?/i, '/'));
 
-  const read = L => new L(manager).loadAsync(url);
+  const read = async (lib, name) => new (await lib)[name](manager).loadAsync(url);
   const solid = g => {
     if (!g.attributes.normal && (g.index || ext === 'stl')) g.computeVertexNormals();
     const look = { color: g.attributes.color ? 0xffffff : 0xb8bcc6, vertexColors: !!g.attributes.color };
@@ -67,13 +60,14 @@ async function loadModel(gltfLoader, url) {
       : new Mesh(g, new MeshStandardMaterial({ ...look, roughness: 0.6, side: 2 }));
   };
   let model;
-  if (ext === 'fbx') model = await read(FBXLoader);
-  else if (ext === 'dae') model = await read(ColladaLoader);
-  else if (ext === '3mf') model = await read(ThreeMFLoader);
-  else if (ext === 'usdz') model = await read(USDLoader);
-  else if (ext === 'stl') model = solid(await read(STLLoader));
-  else if (ext === 'ply') model = solid(await read(PLYLoader));
+  if (ext === 'fbx') model = await read(import('three/addons/loaders/FBXLoader.js'), 'FBXLoader');
+  else if (ext === 'dae') model = await read(import('three/addons/loaders/ColladaLoader.js'), 'ColladaLoader');
+  else if (ext === '3mf') model = await read(import('three/addons/loaders/3MFLoader.js'), 'ThreeMFLoader');
+  else if (ext === 'usdz') model = await read(import('three/addons/loaders/USDLoader.js'), 'USDLoader');
+  else if (ext === 'stl') model = solid(await read(import('three/addons/loaders/STLLoader.js'), 'STLLoader'));
+  else if (ext === 'ply') model = solid(await read(import('three/addons/loaders/PLYLoader.js'), 'PLYLoader'));
   else {
+    const [{ OBJLoader }, { MTLLoader }] = await Promise.all([import('three/addons/loaders/OBJLoader.js'), import('three/addons/loaders/MTLLoader.js')]);
     const loader = new OBJLoader(manager);
     const mtl = (await (await fetch(url)).text()).match(/^mtllib\s+(.+?)\s*$/m)?.[1];
     if (mtl) {
@@ -160,6 +154,7 @@ function envScene(name) {
   return s;
 }
 const ENV_POWER = { studio: 0.5, dark: 0.12, neutral: 0.7, outdoor: 0.6 };
+const DEFAULT_LOOK = { env: 'studio', envPower: 1, light: 1, az: -53, el: 45, warmth: 0, grid: false, shadow: false, fov: 35 };
 
 /** A soft round shadow drawn once and laid under the model. */
 let blob;
@@ -204,7 +199,7 @@ export function createViewer(container) {
   let root = null, mixer = null, paused = false, wire = false, request = 0, frame = 0, animations = [];
   let mode = localStorage.plain === '1' ? 'clay' : 'normal'; // clay: grey instead of the model's own materials and textures
   let ball = null, floor = null;
-  const look = { env: 'studio', envPower: 1, light: 1, az: -53, el: 45, warmth: 0, grid: false, shadow: false, fov: 35 };
+  const look = { ...DEFAULT_LOOK };
 
   // Replacement materials, one per kind of object, so points stay points and colours baked into vertices stay visible.
   const made = new Map();
@@ -486,7 +481,7 @@ export function createViewer(container) {
     // for the edit panel
     get look() { return { ...look }; },
     setLook(changes) { Object.assign(look, changes); applyLook(); },
-    resetLook() { Object.assign(look, { env: 'studio', envPower: 1, light: 1, az: -53, el: 45, warmth: 0, grid: false, shadow: false, fov: 35 }); useCamera(false); applyLook(); },
+    resetLook() { Object.assign(look, DEFAULT_LOOK); useCamera(false); applyLook(); },
     get mode() { return mode; },
     setMode(m) { mode = m; if (m === 'normal' || m === 'clay') localStorage.plain = m === 'clay' ? '1' : '0'; applyMaterials(); applyWireframe(); },
     get flat() { return cam === ortho; },

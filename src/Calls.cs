@@ -105,8 +105,12 @@ namespace CanOpen
                     var png = await Task.Run(() => ImageEdit.Png(p, a.L("ops")));
                     var data = new DataObject();
                     data.SetData("PNG", false, new MemoryStream(png));
-                    using (var ms = new MemoryStream(png)) data.SetImage(new System.Drawing.Bitmap(ms));
-                    Clipboard.SetDataObject(data, true);
+                    using (var ms = new MemoryStream(png))
+                    using (var bmp = new System.Drawing.Bitmap(ms))
+                    {
+                        data.SetImage(bmp);
+                        Clipboard.SetDataObject(data, true); // copies at once, so the bitmap may go after it
+                    }
                     return true;
                 }
                 case "upload":

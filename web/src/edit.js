@@ -6,10 +6,8 @@ import { audioEditor } from './edit/audio.js';
 import { imageEditor } from './edit/image.js';
 import { modelEditor } from './edit/model.js';
 
-export const { call, dialog, ask, askUnsaved, field, select, el, job, showError, isDialogOpen, saveDialog } = common;
-
-/** Kinds that have an editor. */
-export const editable = f => ['video', 'audio', 'image', 'decoded', 'model', 'text'].includes(f?.k);
+// What app.js uses: host calls, dialogs and background jobs
+export const { call, dialog, ask, askUnsaved, field, select, el, job, showError } = common;
 
 /**
  * Starts the editor for ctx.file. ctx: { file, url, stage, video, image, model, doc, viewer, dirty(b), opened(path),

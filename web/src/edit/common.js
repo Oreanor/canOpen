@@ -49,6 +49,10 @@ export const el = (tag, props = {}, ...kids) => {
   return e;
 };
 
+/** A toolbar button that does not keep the focus, so the keys keep going to the editor. */
+export const button = (label, title, f, className = '') =>
+  el('button', { textContent: label, title, className, onclick: e => { e.currentTarget.blur(); f(); } });
+
 export const toast = text => window.dispatchEvent(new CustomEvent('glb-toast', { detail: text }));
 
 export function fmt(t, ms = true) {
@@ -98,7 +102,6 @@ export function dialog(title, body, buttons, { wide = false, onOpen } = {}) {
     onOpen?.(layer, main);
   });
 }
-export const isDialogOpen = () => !!layer;
 
 export const ask = (title, text, buttons) => dialog(title, el('p', { textContent: text }), buttons);
 
@@ -198,7 +201,7 @@ export async function saveDialog(spec) {
   const controls = el('div', { className: 'fields' });
   const original = spec.path.split('\\').pop();
   const stem = n => n.includes('.') ? n.slice(0, n.lastIndexOf('.')) : n;
-  let lastExt = ext0;
+  let lastExt = ext0, auto = target.name; // auto: the name as offered, until the user types their own
 
   const whereRow = el('div', { className: 'where' });
   const radio = (v, label, disabled) => {
@@ -232,8 +235,12 @@ export async function saveDialog(spec) {
     }
     const ext = spec.ext(s);
     if (ext !== lastExt) {
-      name.value = name.value.replace(/\.[^.]*$/, '') + '.' + ext;
+      const untouched = name.value === auto;
+      name.value = auto = name.value.replace(/\.[^.]*$/, '') + '.' + ext;
       lastExt = ext;
+      // A name nobody typed was free for the old extension: ask again for one free with the new one
+      if (untouched && where !== 'replace') call('target', { p: spec.path, ext, suffix: spec.suffix ?? t(' (правка)') })
+        .then(r => { if (name.value === auto && lastExt === ext) name.value = auto = r.name; }, () => {});
     }
     const problem = spec.check?.(s) ?? '';
     hint.textContent = problem || spec.hint?.(s) || '';

@@ -1,6 +1,6 @@
 // Video editor: cut, trim, split, copy and paste pieces, fades; saved by ffmpeg with or without re-encoding.
 import { t } from '../t.js';
-import { call, el, fmt, parseTime, History, saveDialog, job, showError, toast, capabilities } from './common.js';
+import { call, el, button, fmt, parseTime, History, saveDialog, job, showError, toast, capabilities } from './common.js';
 import * as C from './clips.js';
 import { Timeline } from './timeline.js';
 import { audioSaveFields, audioExt, copyExt } from './audio.js';
@@ -45,28 +45,27 @@ export async function videoEditor(ctx) {
   const time = el('span', { className: 'time' });
   const selA = el('input', { className: 't', title: t('Начало выделения') }), selB = el('input', { className: 't', title: t('Конец выделения') });
   const selLen = el('span', { className: 'dim' });
-  const btn = (label, title, f, cls = '') => el('button', { textContent: label, title, className: cls, onclick: e => { e.currentTarget.blur(); f(); } });
-  const playBtn = btn('▶', t('Играть / пауза (Пробел)'), () => toggle(), 'play');
-  const fadeIn = btn(t('Затемнение в начале'), t('Плавное появление из чёрного, 0.5 с'), () => setFade('in'));
-  const fadeOut = btn(t('в конце'), t('Плавный уход в чёрный, 0.5 с'), () => setFade('out'));
-  const undoBtn = btn('↶', t('Отменить (Ctrl+Z)'), () => history.undo()), redoBtn = btn('↷', t('Вернуть (Ctrl+Y)'), () => history.redo());
+  const playBtn = button('▶', t('Играть / пауза (Пробел)'), () => toggle(), 'play');
+  const fadeIn = button(t('Затемнение в начале'), t('Плавное появление из чёрного, 0.5 с'), () => setFade('in'));
+  const fadeOut = button(t('в конце'), t('Плавный уход в чёрный, 0.5 с'), () => setFade('out'));
+  const undoBtn = button('↶', t('Отменить (Ctrl+Z)'), () => history.undo()), redoBtn = button('↷', t('Вернуть (Ctrl+Y)'), () => history.redo());
   const tools = el('div', { className: 'tools' },
     playBtn, time,
     el('span', { className: 'sep' }),
     el('span', { className: 'dim', textContent: t('Выделение') }), selA, el('span', { textContent: '–' }), selB, selLen,
     el('span', { className: 'sep' }),
-    btn(t('Удалить'), t('Вырезать выделенное, хвост сдвинется (Del)'), () => removeSel()),
-    btn(t('Обрезать'), t('Оставить только выделенное (Ctrl+Del)'), () => keepSel()),
-    btn(t('Разрезать'), t('Разрезать в точке бегунка (S)'), () => splitHere()),
-    btn(t('Вырезать'), 'Ctrl+X', () => cut()), btn(t('Копировать'), 'Ctrl+C', () => copySel()), btn(t('Вставить'), t('Вставить в позицию бегунка (Ctrl+V)'), () => paste()),
+    button(t('Удалить'), t('Вырезать выделенное, хвост сдвинется (Del)'), () => removeSel()),
+    button(t('Обрезать'), t('Оставить только выделенное (Ctrl+Del)'), () => keepSel()),
+    button(t('Разрезать'), t('Разрезать в точке бегунка (S)'), () => splitHere()),
+    button(t('Вырезать'), 'Ctrl+X', () => cut()), button(t('Копировать'), 'Ctrl+C', () => copySel()), button(t('Вставить'), t('Вставить в позицию бегунка (Ctrl+V)'), () => paste()),
     undoBtn, redoBtn,
     el('span', { className: 'sep' }),
     fadeIn, fadeOut,
     el('span', { className: 'grow' }),
-    btn(t('Кадр'), t('Сохранить текущий кадр как PNG (Ctrl+Shift+S)'), () => saveFrame()),
-    btn(t('Звук…'), t('Сохранить только звук'), () => saveAudio()),
-    btn(t('Выделение…'), t('Сохранить только выделенный кусок'), () => save(true)),
-    btn(t('Сохранить…'), 'Ctrl+S', () => save(), 'main'));
+    button(t('Кадр'), t('Сохранить текущий кадр как PNG (Ctrl+Shift+S)'), () => saveFrame()),
+    button(t('Звук…'), t('Сохранить только звук'), () => saveAudio()),
+    button(t('Выделение…'), t('Сохранить только выделенный кусок'), () => save(true)),
+    button(t('Сохранить…'), 'Ctrl+S', () => save(), 'main'));
   const panel = el('div', { className: 'edpanel video' }, tools, canvas);
   ctx.stage.append(pv, panel);
 
@@ -470,6 +469,9 @@ export async function videoEditor(ctx) {
       ctx.video.muted = pv.muted;
       pv.removeAttribute('src'); pv.load();
       pv.remove(); panel.remove();
+      // Frame strips go, unless the clipboard still needs them for a paste into another video
+      const kept = new Set(clipboard?.infos.values());
+      for (const s of infos.values()) if (!kept.has(s)) for (const f of s.thumbs ?? []) f.img.close();
       ctx.video.hidden = false;
     },
   };

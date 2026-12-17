@@ -2,9 +2,6 @@ bin/
 obj/
 dist/
 node_modules/
-web/viewer3d.js
-web/docs.js
+web/build/
 web/libs/
-web/edit.js
-web/texted.js
 dist.zip

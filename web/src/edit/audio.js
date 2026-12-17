@@ -1,7 +1,7 @@
 // Sound editor: the file is decoded here for the picture and for listening; the edit is a list of pieces
 // with volume envelopes, and ffmpeg makes the result from the original file.
 import { t } from '../t.js';
-import { call, el, fmt, parseTime, History, saveDialog, job, showError, toast, capabilities, dialog, field, ask } from './common.js';
+import { call, el, button, fmt, parseTime, History, saveDialog, job, showError, toast, capabilities, dialog, field, ask } from './common.js';
 import * as C from './clips.js';
 import { Timeline } from './timeline.js';
 
@@ -53,8 +53,10 @@ export async function audioEditor(ctx) {
 
   ctx.say(t('Читаю звук…'));
   const sources = new Map();
-  const main = await decode(path, ctx.url);
-  ctx.say(null);
+  let main;
+  try { main = await decode(path, ctx.url); }
+  catch (e) { actx.close(); throw e; } // a context left open keeps the sound device busy
+  finally { ctx.say(null); }
   async function decode(p, url) {
     const data = await (await fetch(url)).arrayBuffer();
     const buffer = await actx.decodeAudioData(data);
@@ -88,34 +90,33 @@ export async function audioEditor(ctx) {
   const time = el('span', { className: 'time' });
   const selA = el('input', { className: 't', title: t('Начало выделения') }), selB = el('input', { className: 't', title: t('Конец выделения') });
   const selLen = el('input', { className: 't', title: t('Длина выделения') });
-  const btn = (label, title, f, cls = '') => el('button', { textContent: label, title, className: cls, onclick: e => { e.currentTarget.blur(); f(); } });
-  const playBtn = btn('▶', t('Играть, а при выделении — играть выделенное (Пробел)'), () => toggle(), 'play');
-  const loopBtn = btn('⟳', t('Повторять выделенное по кругу (L)'), () => setLoop(!loop));
-  const undoBtn = btn('↶', t('Отменить (Ctrl+Z)'), () => history.undo()), redoBtn = btn('↷', t('Вернуть (Ctrl+Y)'), () => history.redo());
+  const playBtn = button('▶', t('Играть, а при выделении — играть выделенное (Пробел)'), () => toggle(), 'play');
+  const loopBtn = button('⟳', t('Повторять выделенное по кругу (L)'), () => setLoop(!loop));
+  const undoBtn = button('↶', t('Отменить (Ctrl+Z)'), () => history.undo()), redoBtn = button('↷', t('Вернуть (Ctrl+Y)'), () => history.redo());
   const clickBox = el('input', { type: 'checkbox', checked: declick, onchange: () => { declick = clickBox.checked; localStorage.declick = declick ? '1' : '0'; } });
-  const saveBtn = btn(t('Сохранить…'), caps.ffmpeg ? 'Ctrl+S' : t('Нужен ffmpeg.exe: положите его рядом с программой или в PATH'), () => save(), 'main');
+  const saveBtn = button(t('Сохранить…'), caps.ffmpeg ? 'Ctrl+S' : t('Нужен ffmpeg.exe: положите его рядом с программой или в PATH'), () => save(), 'main');
   saveBtn.disabled = !caps.ffmpeg;
   const tools = el('div', { className: 'tools' },
     playBtn, loopBtn, time,
     el('span', { className: 'sep' }),
     el('span', { className: 'dim', textContent: t('Выделение') }), selA, el('span', { textContent: '–' }), selB, selLen,
-    btn('⤢', t('Выделение во всю ширину'), () => sel() ? tl.zoomTo(sel().a, sel().b) : tl.fit()),
+    button('⤢', t('Выделение во всю ширину'), () => sel() ? tl.zoomTo(sel().a, sel().b) : tl.fit()),
     el('span', { className: 'sep' }),
-    btn(t('Вырезать'), 'Ctrl+X', () => cut()), btn(t('Копировать'), 'Ctrl+C', () => copySel()), btn(t('Вставить'), t('В позицию бегунка или вместо выделения (Ctrl+V)'), () => paste()),
-    btn(t('Удалить'), 'Del', () => removeSel()), btn(t('Обрезать'), t('Оставить только выделенное (Ctrl+Del)'), () => keepSel()),
+    button(t('Вырезать'), 'Ctrl+X', () => cut()), button(t('Копировать'), 'Ctrl+C', () => copySel()), button(t('Вставить'), t('В позицию бегунка или вместо выделения (Ctrl+V)'), () => paste()),
+    button(t('Удалить'), 'Del', () => removeSel()), button(t('Обрезать'), t('Оставить только выделенное (Ctrl+Del)'), () => keepSel()),
     undoBtn, redoBtn,
     el('span', { className: 'grow' }),
-    btn(t('Сохранить выделение…'), t('Только выделенный кусок, в отдельный файл'), () => save(true)),
+    button(t('Сохранить выделение…'), t('Только выделенный кусок, в отдельный файл'), () => save(true)),
     saveBtn);
   const effects = el('div', { className: 'tools' },
-    btn(t('Появление'), t('Плавное нарастание громкости на выделении (или на всём файле)'), () => fade(true)),
-    btn(t('Затухание'), t('Плавное затухание громкости на выделении (или на всём файле)'), () => fade(false)),
-    btn(t('Громкость…'), t('Изменить громкость выделенного'), () => gainDialog()),
-    btn(t('−3 дБ'), t('Тише на 3 дБ'), () => gain(-3)), btn(t('+3 дБ'), t('Громче на 3 дБ'), () => gain(3)),
-    btn(t('Нормализовать…'), t('Поднять громкость до заданного пика'), () => normalizeDialog()),
-    btn(t('Заглушить'), t('Тишина вместо выделенного (Ctrl+M)'), () => silenceSel()),
-    btn(t('Вставить тишину…'), t('Тишина в позиции бегунка'), () => insertSilence()),
-    btn(t('Перевернуть'), t('Задом наперёд'), () => reverse()),
+    button(t('Появление'), t('Плавное нарастание громкости на выделении (или на всём файле)'), () => fade(true)),
+    button(t('Затухание'), t('Плавное затухание громкости на выделении (или на всём файле)'), () => fade(false)),
+    button(t('Громкость…'), t('Изменить громкость выделенного'), () => gainDialog()),
+    button(t('−3 дБ'), t('Тише на 3 дБ'), () => gain(-3)), button(t('+3 дБ'), t('Громче на 3 дБ'), () => gain(3)),
+    button(t('Нормализовать…'), t('Поднять громкость до заданного пика'), () => normalizeDialog()),
+    button(t('Заглушить'), t('Тишина вместо выделенного (Ctrl+M)'), () => silenceSel()),
+    button(t('Вставить тишину…'), t('Тишина в позиции бегунка'), () => insertSilence()),
+    button(t('Перевернуть'), t('Задом наперёд'), () => reverse()),
     el('span', { className: 'grow' }),
     el('label', { className: 'check', title: t('Несколько миллисекунд плавного перехода на каждом стыке, чтобы не щёлкало') }, clickBox, t('Без щелчков на стыках')));
   const panel = el('div', { className: 'edpanel audio' }, tools, effects, canvas);

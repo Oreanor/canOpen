@@ -29,29 +29,24 @@ namespace CanOpen
         }
 
         /// <summary>Copies the way Explorer does: with its progress window and its questions about existing files.</summary>
-        public static void Copy(IntPtr owner, IEnumerable<string> paths, string to)
-        {
-            var op = new SHFILEOPSTRUCT
-            {
-                hwnd = owner, wFunc = 2, pFrom = string.Join("\0", paths) + "\0\0", pTo = to + "\0\0",
-                fFlags = 0x40 | 0x200 // undo in Explorer, no question about creating the folder
-            };
-            var code = SHFileOperation(ref op);
-            if (code != 0 && code != 1223 && code != 0x4C7 && !op.aborted) throw new IOException(L.T("Не получилось скопировать, код {0}", code));
-        }
+        public static void Copy(IntPtr owner, IEnumerable<string> paths, string to) =>
+            Operate(owner, 2, paths, to, UndoNoAsk, "Не получилось скопировать, код {0}");
 
         /// <summary>Moves the way Explorer does.</summary>
-        public static void Move(IntPtr owner, IEnumerable<string> paths, string to) => Operate(owner, 1, paths, to, 0x40 | 0x200);
+        public static void Move(IntPtr owner, IEnumerable<string> paths, string to) => Operate(owner, 1, paths, to, UndoNoAsk);
 
         /// <summary>To the Recycle Bin. The page has already asked; quiet ones are files being replaced by a new version.</summary>
         public static void Recycle(IntPtr owner, IEnumerable<string> paths, bool quiet) =>
             Operate(owner, 3, paths, null, (ushort)(0x40 | 0x10 | (quiet ? 0x4 | 0x400 : 0)));
 
-        static void Operate(IntPtr owner, uint func, IEnumerable<string> paths, string to, ushort flags)
+        const ushort UndoNoAsk = 0x40 | 0x200; // undo in Explorer, no question about creating the folder
+
+        static void Operate(IntPtr owner, uint func, IEnumerable<string> paths, string to, ushort flags, string error = "Не получилось, код {0}")
         {
             var op = new SHFILEOPSTRUCT { hwnd = owner, wFunc = func, pFrom = string.Join("\0", paths) + "\0\0", pTo = to == null ? null : to + "\0\0", fFlags = flags };
             var code = SHFileOperation(ref op);
-            if (code != 0 && code != 1223 && code != 0x4C7 && !op.aborted) throw new IOException(L.T("Не получилось, код {0}", code));
+            // 1223 and 0x4C7: the user cancelled
+            if (code != 0 && code != 1223 && code != 0x4C7 && !op.aborted) throw new IOException(L.T(error, code));
         }
 
         public static string PickFolder(IntPtr owner)

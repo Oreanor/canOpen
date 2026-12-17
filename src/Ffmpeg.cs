@@ -10,7 +10,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
-using System.Windows.Forms;
 
 namespace CanOpen
 {
@@ -18,12 +17,11 @@ namespace CanOpen
     /// The page only describes an edit; every command line is built here from checked values.</summary>
     static class Ffmpeg
     {
-        static readonly string AppDir = Path.GetDirectoryName(Application.ExecutablePath);
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         static string exe, probe;
         static HashSet<string> encoders;
 
-        static string Find(string name) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Concat(new[] { AppDir })
+        static string Find(string name) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Concat(new[] { Program.AppDir })
             .Select(d => { try { return Path.Combine(d.Trim('"', ' '), name); } catch { return ""; } })
             .FirstOrDefault(File.Exists);
 
@@ -205,17 +203,18 @@ namespace CanOpen
                 if (e.Data == null || !e.Data.StartsWith("out_time_us=")) return;
                 if (long.TryParse(e.Data.Substring(12), out var us) && total > 0) progress(Math.Min(1, us / 1e6 / total));
             };
-            p.BeginErrorReadLine();
-            p.BeginOutputReadLine();
-            using (stop.Register(() => { try { p.Kill(); } catch { } }))
-                await Task.Run(() => p.WaitForExit());
-            stop.ThrowIfCancellationRequested();
-            if (p.ExitCode != 0)
+            using (p)
             {
-                string why;
-                lock (tail) why = string.Join("\n", tail);
-                throw new FfmpegException(why);
+                p.BeginErrorReadLine();
+                p.BeginOutputReadLine();
+                using (stop.Register(() => { try { p.Kill(); } catch { } }))
+                    await Task.Run(() => p.WaitForExit());
+                stop.ThrowIfCancellationRequested();
+                if (p.ExitCode == 0) return;
             }
+            string why;
+            lock (tail) why = string.Join("\n", tail);
+            throw new FfmpegException(why);
         }
 
         public class FfmpegException : Exception { public FfmpegException(string log) : base(L.T("ffmpeg не справился"), new Exception(log)) { } }

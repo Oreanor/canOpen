@@ -21,9 +21,9 @@ let only = 0;          // chosen filter; it also narrows what the arrows leaf th
 let sort = localStorage.sort || 'date', reverse = localStorage.reverse === '1';
 let view = localStorage.view || 'tiles';
 let viewer = null;     // 3D part, loaded on first use: pictures should not wait for it
-const load3d = () => viewer ??= import('./viewer3d.js').then(m => m.createViewer(model));
+const load3d = () => viewer ??= import('./build/viewer3d.js').then(m => m.createViewer(model));
 let edit = null;       // edit mode, loaded on first use
-const loadEdit = () => edit ??= import('./edit.js');
+const loadEdit = () => edit ??= import('./build/edit.js');
 let editor = null, starting = false, leaving = false;
 let want = null, pendingRename = null, pendingEdit = null; // what to select, rename or edit once the folder shows it
 const canEdit = f => ['video', 'audio', 'image', 'decoded', 'model', 'text'].includes(f?.k);
@@ -64,14 +64,14 @@ async function onList(m) {
   body.classList.remove('empty');
   if (m.refresh) {
     // The folder changed on disk: stay on the same file, or on its neighbour if it is gone.
-    if (cur && !grid.hidden && !editor) {
+    if (cur && !grid.hidden && !editor && !starting) {
       // The folder is on screen: stay there, only forget a file that is gone or changed
       const now = seq.find(f => f.p === cur.p);
       if (!now || version(now) !== version(cur)) { clearStage(); cur = null; }
     } else if (cur && oldIndex >= 0) {
       const now = seq.find(f => f.p === cur.p) ?? seq[Math.min(oldIndex, seq.length - 1)];
       if (!now) { clearStage(); cur = null; openGrid(); return; }
-      if (editor && now.p === cur.p) { cur.m = now.m; cur.s = now.s; updateBar(); } // saved by the editor itself
+      if ((editor || starting) && now.p === cur.p) { cur.m = now.m; cur.s = now.s; updateBar(); } // saved by the editor itself
       else if (now.p !== cur.p || version(now) !== version(cur)) show(now);
       else updateBar();
     }
@@ -278,6 +278,12 @@ video.addEventListener('loadedmetadata', () => {
   updateBar();
 });
 video.addEventListener('error', () => { if (plays() && video.hasAttribute('src')) convert(); });
+// A click on the picture pauses or plays; the control bar at the bottom keeps its own clicks.
+video.addEventListener('click', e => {
+  if (video.classList.contains('sound') || e.offsetY > video.clientHeight - 70) return;
+  e.preventDefault();
+  video.paused ? video.play() : video.pause();
+});
 
 function convert() {
   video.pause();
@@ -384,7 +390,7 @@ async function showDoc() {
   const my = token, file = cur;
   sayLater(t('Загружаю…'), my);
   try {
-    const docs = await import('./docs.js');
+    const docs = await import('./build/docs.js');
     if (my !== token) return;
     doc.hidden = false;
     doc.scrollTop = doc.scrollLeft = 0;
@@ -605,7 +611,7 @@ async function pumpThumbs() {
     const { pic, f } = thumbQueue.shift();
     try {
       const d = await (f.k === 'video' ? videoThumb(fileUrl(f)) : f.k === 'audio' ? audioThumb(fileUrl(f))
-        : f.k === 'pdf' || f.k === 'text' ? import('./docs.js').then(m => m.thumb(f.k, fileUrl(f))).then(toDataUrl) : import('./viewer3d.js').then(m => m.renderThumb(fileUrl(f))));
+        : f.k === 'pdf' || f.k === 'text' ? import('./build/docs.js').then(m => m.thumb(f.k, fileUrl(f))).then(toDataUrl) : import('./build/viewer3d.js').then(m => m.renderThumb(fileUrl(f))));
       post({ t: 'thumb', p: f.p, v: version(f), d });
       putThumb(pic, f, Object.assign(new Image(), { src: d }));
     } catch (e) { console.warn(f.n, e); } // the tile keeps its label
@@ -739,7 +745,7 @@ addEventListener('mouseup', e => { if (e.button > 2) { e.preventDefault(); grid.
 
 // ---- edit mode ----
 
-const ext3 = { video: 'ed-video', audio: 'ed-audio', image: 'ed-image', decoded: 'ed-image', model: 'ed-model', text: 'ed-text' };
+const editClass = { video: 'ed-video', audio: 'ed-audio', image: 'ed-image', decoded: 'ed-image', model: 'ed-model', text: 'ed-text' };
 async function startEdit() {
   if (editor || starting || !cur || !grid.hidden) return;
   if (!canEdit(cur)) return toast(t('Этот файл пока не правится'));
@@ -759,7 +765,7 @@ async function startEdit() {
       setTextures, texturesChanged: () => viewer?.then(v => { $('tex').checked = v.textures; }),
     };
     if (file.k === 'audio') { video.pause(); audio.hidden = true; video.hidden = true; }
-    body.classList.add('editing', ext3[file.k]);
+    body.classList.add('editing', editClass[file.k]);
     const e = await m.start(ctx);
     if (my !== token) { e.close(); return; }
     editor = e;
@@ -768,7 +774,7 @@ async function startEdit() {
     if (my === token) { message.hidden = true; restoreStage(); toast(err.message); }
   } finally {
     starting = false;
-    if (my === token && !editor) body.classList.remove('editing', ...Object.values(ext3));
+    if (my === token && !editor) body.classList.remove('editing', ...Object.values(editClass));
     updateBar();
   }
 }
@@ -781,38 +787,27 @@ function closeEditor(restore = true) {
   const e = editor;
   editor = null;
   e.close();
-  body.classList.remove('editing', ...Object.values(ext3));
+  body.classList.remove('editing', ...Object.values(editClass));
   post({ t: 'dirty', v: false });
   if (restore) restoreStage();
   updateBar();
 }
+/** Asks about unsaved edits and saves them if told to. False if the user wants to stay. */
+async function mayLeave() {
+  if (!editor?.dirty()) return true;
+  const a = await (await loadEdit()).askUnsaved(cur.n);
+  if (a !== 'save') return a !== null;
+  leaving = true;
+  try { return !!(await editor.save()); } finally { leaving = false; }
+}
 /** Leaves edit mode, asking about unsaved edits first. False if the user wants to stay. */
 async function stopEdit() {
   if (!editor) return true;
-  if (editor.dirty()) {
-    const m = await loadEdit();
-    const a = await m.askUnsaved(cur.n);
-    if (a === null) return false;
-    if (a === 'save') {
-      leaving = true;
-      try { if (!(await editor.save())) return false; } finally { leaving = false; }
-    }
-  }
+  if (!(await mayLeave())) return false;
   closeEditor();
   return true;
 }
-async function onCloseAsk() {
-  if (editor?.dirty()) {
-    const m = await loadEdit();
-    const a = await m.askUnsaved(cur.n);
-    if (a === null) return;
-    if (a === 'save') {
-      leaving = true;
-      try { if (!(await editor.save())) return; } finally { leaving = false; }
-    }
-  }
-  post({ t: 'closeNow' });
-}
+async function onCloseAsk() { if (await mayLeave()) post({ t: 'closeNow' }); }
 function editKey(e) {
   const stop = () => { e.preventDefault(); e.stopPropagation(); };
   if (starting) return stop();
@@ -834,6 +829,13 @@ function editKey(e) {
 const call = async (fn, a) => (await loadEdit()).call(fn, a);
 const failed = async (e, what) => (await loadEdit()).showError(e, what);
 const inFolder = () => list.dir && !list.archive;
+/** Selects a file or folder just made: now if the folder already shows it, else once it does. */
+function reveal(p, andRename = false) {
+  const i = [...items()].findIndex(b => b.dataset.p.toLowerCase() === p.toLowerCase());
+  if (i >= 0 && !grid.hidden) { select(i); if (andRename) rename(); return; }
+  want = p;
+  if (andRename) pendingRename = p;
+}
 
 function rename() {
   const b = items()[sel];
@@ -851,7 +853,7 @@ function rename() {
     input.replaceWith(span);
     const name = input.value.trim();
     if (!ok || !name || name === old) return;
-    try { want = await call('rename', { p: b.dataset.p, name }); span.textContent = name; }
+    try { reveal(await call('rename', { p: b.dataset.p, name })); span.textContent = name; }
     catch (e) { failed(e, t('Не получилось переименовать')); }
   };
   input.addEventListener('keydown', e => {
@@ -882,7 +884,7 @@ async function transfer(move) {
 }
 async function newFolder() {
   if (!inFolder()) return;
-  try { want = pendingRename = await call('mkdir', { dir: list.dir }); }
+  try { reveal(await call('mkdir', { dir: list.dir }), true); }
   catch (e) { failed(e, t('Не получилось создать папку')); }
 }
 async function newText() {
@@ -895,7 +897,7 @@ async function pasteImage() {
   try {
     const p = await call('pasteImage', { dir: list.dir });
     if (!p) return toast(t('В буфере обмена нет картинки'));
-    want = p;
+    reveal(p);
     toast(t('Сохранено: {0}', p.split('\\').pop()));
   } catch (e) { failed(e, t('Не получилось вставить')); }
 }
@@ -915,7 +917,7 @@ async function pack() {
   localStorage.packLevel = level.value;
   try {
     const out = await m.job(t('Упаковываю…'), progress => m.call('zip', { ps, dir: list.dir, name: name.value, format: format.value, level: +level.value }, progress));
-    if (out) { want = out; toast(t('Готово: {0}', out.split('\\').pop())); }
+    if (out) { reveal(out); toast(t('Готово: {0}', out.split('\\').pop())); }
   } catch (e) { failed(e, t('Не получилось упаковать')); }
 }
 async function unpackHere() {

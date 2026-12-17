@@ -16,7 +16,8 @@ namespace CanOpen
     /// Windows lets a program take only the types nobody else opens; the rest only the user can switch, in Settings.</summary>
     static class Associations
     {
-        const string ProgId = "CanOpen.Media", AppName = "canOpen";
+        public const string AppName = "canOpen";
+        const string ProgId = "CanOpen.Media";
         const string Classes = @"Software\Classes\", AppKey = @"Software\CanOpen", AppClass = @"Applications\canOpen.exe";
         const string FileExts = @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\";
         static readonly string AskedFile = Path.Combine(Program.DataDir, "associations-asked");

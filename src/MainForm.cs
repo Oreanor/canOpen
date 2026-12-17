@@ -27,13 +27,13 @@ namespace CanOpen
             using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
                 return !(k?.GetValue("AppsUseLightTheme") is int v && v == 1);
         }
-        static readonly string AppDir = Path.GetDirectoryName(Application.ExecutablePath);
 
         readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Back };
         readonly Dictionary<string, string> hosts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly Timer refresh = new Timer { Interval = 400 };
         readonly string placementFile = Path.Combine(Program.DataDir, "window.txt");
+        readonly System.Threading.ManualResetEventSlim handleReady = new System.Threading.ManualResetEventSlim();
 
         FileSystemWatcher watcher;
         Process ffmpeg;
@@ -61,6 +61,7 @@ namespace CanOpen
         {
             base.OnHandleCreated(e);
             SetTitleBar(StartsDark);
+            handleReady.Set();
         }
 
         void SetTitleBar(bool dark)
@@ -99,7 +100,7 @@ namespace CanOpen
             s.AreDefaultContextMenusEnabled = s.AreBrowserAcceleratorKeysEnabled = s.AreDevToolsEnabled = false;
             s.IsStatusBarEnabled = s.IsZoomControlEnabled = s.IsPinchZoomEnabled = s.IsSwipeNavigationEnabled = false;
 
-            core.SetVirtualHostNameToFolderMapping("app.example", Path.Combine(AppDir, "web"),
+            core.SetVirtualHostNameToFolderMapping("app.example", Path.Combine(Program.AppDir, "web"),
                 CoreWebView2HostResourceAccessKind.Allow);
             // Fixed drives only: asking about a sleeping network drive could hang the start.
             foreach (var d in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed)) MapRoot(d.Name);
@@ -167,7 +168,7 @@ namespace CanOpen
                         await SendAssoc(new { applied = true, forced = code });
                         break;
                     case "assocLater": Associations.MarkAsked(); break;
-                    case "defaults": Process.Start("ms-settings:defaultapps?registeredAppUser=GLB%20Viewer"); break;
+                    case "defaults": Process.Start("ms-settings:defaultapps?registeredAppUser=" + Uri.EscapeDataString(Associations.AppName)); break;
                     case "thumb":
                         var data = Convert.FromBase64String(S("d").Substring(S("d").IndexOf(',') + 1));
                         await Task.Run(() => Decoder.SaveThumb(S("p"), S("v"), data));
@@ -234,13 +235,19 @@ namespace CanOpen
             if (ready && !IsDisposed) web.CoreWebView2.PostWebMessageAsJson(json.Serialize(o));
         }
 
-        public void OpenFromOtherInstance(string path) => BeginInvoke((Action)(() =>
+        /// <summary>Called from the pipe thread. A second launch may come before the window exists: wait for it.</summary>
+        public void OpenFromOtherInstance(string path)
+        {
+            if (handleReady.Wait(10000)) BeginInvoke((Action)(() => OpenHere(path)));
+        }
+
+        void OpenHere(string path)
         {
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             SetForegroundWindow(Handle);
             if (path == "") return;
             if (ready) Open(path); else pending = path;
-        }));
+        }
 
         /// <summary>Opens a file (with its folder around it) or a folder; "" is the list of drives.</summary>
         void Open(string path)
@@ -299,9 +306,14 @@ namespace CanOpen
             {
                 void Kick() { refresh.Stop(); refresh.Start(); }
                 FileSystemEventHandler changed = (s, e) => { if (Media.Kind(e.Name) != null) Kick(); };
+                // Folders are shown too: one made or removed changes the list (their own Changed events do not)
+                FileSystemEventHandler madeOrGone = (s, e) =>
+                {
+                    if (Media.Kind(e.Name) != null || Directory.Exists(e.FullPath) || !Path.HasExtension(e.Name)) Kick();
+                };
                 watcher = new FileSystemWatcher(dir) { SynchronizingObject = this };
-                watcher.Created += changed;
-                watcher.Deleted += changed;
+                watcher.Created += madeOrGone;
+                watcher.Deleted += madeOrGone;
                 watcher.Changed += changed;
                 watcher.Renamed += (s, e) => Kick();
                 watcher.EnableRaisingEvents = true;
@@ -333,24 +345,25 @@ namespace CanOpen
             using (e.GetDeferral())
             {
                 var uri = new Uri(e.Request.Uri);
-                // The page lives on app.example: a POST from it is cross-origin and needs these headers
-                const string cors = "Access-Control-Allow-Origin: https://app.example\nAccess-Control-Allow-Methods: POST\nAccess-Control-Allow-Headers: Content-Type\nCache-Control: no-store";
-                if (e.Request.Method == "OPTIONS" && uri.AbsolutePath == "/put")
+                var q = new Dictionary<string, string>();
+                foreach (var pair in uri.Query.TrimStart('?').Split('&').Select(x => x.Split(new[] { '=' }, 2)).Where(x => x.Length == 2))
+                    q[pair[0]] = Uri.UnescapeDataString(pair[1]);
+                if (uri.AbsolutePath == "/put")
                 {
-                    e.Response = web.CoreWebView2.Environment.CreateWebResourceResponse(null, 204, "No Content", cors);
-                    return;
-                }
-                if (e.Request.Method == "POST" && uri.AbsolutePath == "/put")
-                {
-                    var id = uri.Query.TrimStart('?').Split('&').Select(x => x.Split('=')).FirstOrDefault(x => x[0] == "id")?.ElementAtOrDefault(1);
-                    var content = e.Request.Content;
-                    var ok = await Task.Run(() => { try { SavePut(id, content); return true; } catch { return false; } });
-                    if (IsDisposed) return;
+                    // The page lives on app.example: a POST from it is cross-origin and needs these headers
+                    const string cors = "Access-Control-Allow-Origin: https://app.example\nAccess-Control-Allow-Methods: POST\nAccess-Control-Allow-Headers: Content-Type\nCache-Control: no-store";
+                    var ok = true;
+                    if (e.Request.Method == "POST")
+                    {
+                        var content = e.Request.Content;
+                        q.TryGetValue("id", out var id);
+                        ok = await Task.Run(() => { try { SavePut(id, content); return true; } catch { return false; } });
+                        if (IsDisposed) return;
+                    }
+                    else if (e.Request.Method != "OPTIONS") ok = false;
                     e.Response = web.CoreWebView2.Environment.CreateWebResourceResponse(null, ok ? 200 : 500, ok ? "OK" : "Error", cors);
                     return;
                 }
-                var q = uri.Query.TrimStart('?').Split('&').Select(x => x.Split(new[] { '=' }, 2))
-                    .Where(x => x.Length == 2).ToDictionary(x => x[0], x => Uri.UnescapeDataString(x[1]));
                 byte[] data = null;
                 if (q.TryGetValue("p", out var path) && q.TryGetValue("v", out var v))
                     data = await Decoder.Run(() => uri.AbsolutePath == "/thumb" ? Decoder.Thumb(path, v)
@@ -373,15 +386,17 @@ namespace CanOpen
 
             Directory.CreateDirectory(Program.TempDir);
             var output = Path.Combine(Program.TempDir, Guid.NewGuid().ToString("N") + ".mp4");
-            var p = ffmpeg = Process.Start(new ProcessStartInfo(exe,
-                "-v error -nostdin -y -i \"" + path + "\" " + (Media.Kind(path) == "audio" ? "-map 0:a:0 -vn" :
+            using (var p = ffmpeg = Process.Start(new ProcessStartInfo(exe,
+                "-v error -nostdin -y -i " + Ffmpeg.Q(path) + " " + (Media.Kind(path) == "audio" ? "-map 0:a:0 -vn" :
                 "-map 0:v:0 -map 0:a:0? -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -vf \"scale=trunc(iw/2)*2:trunc(ih/2)*2\"") +
-                " -c:a aac -b:a 256k -ac 2 -movflags +faststart \"" + output + "\"")
-                { UseShellExecute = false, CreateNoWindow = true });
-            await Task.Run(() => p.WaitForExit());
-            if (ffmpeg != p) return; // cancelled or superseded
-            ffmpeg = null;
-            Post(new { t = "converted", p = path, url = p.ExitCode == 0 ? UrlFor(output) : null, why = L.T("ffmpeg не справился") });
+                " -c:a aac -b:a 256k -ac 2 -movflags +faststart " + Ffmpeg.Q(output))
+                { UseShellExecute = false, CreateNoWindow = true }))
+            {
+                await Task.Run(() => p.WaitForExit());
+                if (ffmpeg != p) return; // cancelled or superseded
+                ffmpeg = null;
+                Post(new { t = "converted", p = path, url = p.ExitCode == 0 ? UrlFor(output) : null, why = L.T("ffmpeg не справился") });
+            }
         }
 
         void StopConvert()

@@ -3,7 +3,7 @@ import { EditorView, basicSetup } from 'codemirror';
 import { Compartment, EditorState } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import { LanguageDescription } from '@codemirror/language';
-import { languages } from '@codemirror/language-data';
+import { languages } from './languages.js';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { gotoLine, openSearchPanel, searchPanelOpen } from '@codemirror/search';
 import { completionStatus } from '@codemirror/autocomplete';
@@ -35,7 +35,7 @@ export async function textEditor(ctx, h) {
   const target = await call('target', { p: path });
   const inArchive = target.archive;
 
-  const wrap = new Compartment(), lang = new Compartment();
+  const wrap = new Compartment(), language = new Compartment();
   let wrapping = localStorage.textWrap !== '0';
   const pos = el('span');
   const encSel = el('select', { title: t('Кодировка при сохранении') }, ...ENCODINGS.map(([v, l]) => el('option', { value: v, textContent: l })));
@@ -70,7 +70,7 @@ export async function textEditor(ctx, h) {
         theme.dark() ? oneDark : [],
         keymap.of([indentWithTab, { key: 'Mod-g', run: gotoLine }, { key: 'Mod-h', run: openSearchPanel }, { key: 'Alt-z', run: () => { toggleWrap(); return true; } }]),
         wrap.of(wrapping ? EditorView.lineWrapping : []),
-        lang.of([]),
+        language.of([]),
         EditorView.updateListener.of(u => { if (u.docChanged || u.selectionSet) update(); }),
         EditorView.theme({ '&': { height: '100%', fontSize: (localStorage.docSize ?? 14) + 'px' }, '.cm-scroller': { fontFamily: '"Cascadia Mono", Consolas, monospace' } }),
       ],
@@ -85,7 +85,7 @@ export async function textEditor(ctx, h) {
     view.dispatch({ effects: wrap.reconfigure(wrapping ? EditorView.lineWrapping : []) });
   }
   const found = LanguageDescription.matchFilename(languages, name);
-  if (found) found.load().then(support => view.dispatch({ effects: lang.reconfigure(support) }), () => { });
+  if (found) found.load().then(support => view.dispatch({ effects: language.reconfigure(support) }), () => { });
   update();
   view.focus();
 
